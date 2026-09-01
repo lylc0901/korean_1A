@@ -171,6 +171,8 @@ select,input[type=text]{padding:9px 11px;border-radius:8px;border:1px solid var(
 .hcell .hl{font-family:var(--font-display);font-size:27px;font-weight:700;color:var(--indigo);}
 .hcell .hs{font-size:10.5px;color:var(--ink-faint);margin-top:2px;}
 footer.appfoot{margin-top:34px;padding:18px 0;color:var(--ink-faint);font-size:12px;text-align:center;border-top:1px solid var(--line);}
+.voice-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;}
+.voice-lbl{flex:none;font-size:13px;font-weight:600;color:var(--ink-soft);min-width:66px;}
 .checklist label{display:flex;gap:9px;align-items:center;padding:6px 0;font-size:14px;}
 .checklist input[type=checkbox]{accent-color:var(--indigo);width:16px;height:16px;}
 .badge-count{background:var(--red);color:#fff;border-radius:20px;padding:1px 8px;font-size:11px;margin-left:6px;}
@@ -236,8 +238,28 @@ footer.appfoot{margin-top:34px;padding:18px 0;color:var(--ink-faint);font-size:1
         </div>
       </div>
       <div class="card">
-        <h3>Về tính năng phát âm</h3>
-        <p>Ứng dụng dùng công nghệ đọc chữ thành giọng nói (Text-to-Speech) có sẵn trong trình duyệt của bạn để phát âm tiếng Hàn. Để có giọng đọc tiếng Hàn tốt nhất, khuyến khích dùng trình duyệt <b>Google Chrome hoặc Microsoft Edge</b> và đảm bảo máy tính có kết nối internet (một số giọng đọc được tải trực tuyến). Nếu máy chưa có giọng tiếng Hàn, trình duyệt sẽ dùng giọng mặc định gần đúng nhất.</p>
+        <h3>Giọng đọc &amp; tốc độ phát âm</h3>
+        <p class="page-sub" style="margin-bottom:14px">Ứng dụng dùng giọng đọc có sẵn trong máy của bạn. Chọn giọng bạn nghe rõ nhất và chỉnh tốc độ cho vừa sức nghe — lựa chọn được ghi nhớ cho những lần sau.</p>
+        <div class="voice-row">
+          <label class="voice-lbl" for="voiceSelect">Giọng đọc</label>
+          <select id="voiceSelect" onchange="onVoiceChange(this.value)" style="flex:1 1 240px;min-width:0"><option>Đang tải danh sách giọng…</option></select>
+          <button class="btn small secondary" onclick="testVoice()">Nghe thử</button>
+        </div>
+        <div class="voice-row">
+          <label class="voice-lbl" for="rateSlider">Tốc độ</label>
+          <input type="range" id="rateSlider" min="0.5" max="1.2" step="0.02" value="0.88" oninput="onRateChange(this.value)" style="flex:1 1 200px;min-width:0;accent-color:var(--indigo);height:28px">
+          <span id="rateLabel" class="pill" style="min-width:56px;text-align:center">0.88x</span>
+          <button class="btn small secondary" onclick="resetVoicePrefs()">Mặc định</button>
+        </div>
+        <div id="voiceStatus" class="note" style="margin-top:12px">Đang dò tìm giọng tiếng Hàn trên máy…</div>
+        <details style="margin-top:12px">
+          <summary style="cursor:pointer;font-size:13.5px;color:var(--indigo);font-weight:600">Không thấy giọng tiếng Hàn nào?</summary>
+          <div class="vi-text" style="margin-top:8px">
+            <b>iPhone / iPad:</b> Cài đặt › Trợ năng › Nội dung được đọc › Giọng nói › Tiếng Hàn (한국어) › tải giọng về (chọn bản chất lượng cao nếu có). Sau đó quay lại đây và tải lại trang.<br><br>
+            <b>Android:</b> Cài đặt › Ngôn ngữ › Đầu ra văn bản thành giọng nói › Google Text-to-speech › Cài đặt giọng nói › 한국어.<br><br>
+            <b>Máy tính:</b> Chrome và Edge có sẵn nhiều giọng tiếng Hàn trực tuyến, chỉ cần có kết nối internet.
+          </div>
+        </details>
       </div>
       <div class="card" id="statsCard"></div>
     </section>
@@ -1155,19 +1177,81 @@ batchim:[
 </script>
 <script>
 /* ============ APP LOGIC ============ */
-let koVoice = null;
+/* -------- lua chon giong doc (co ghi nho) -------- */
+const VOICE_KEY='snu_korean_voice_v1', RATE_KEY='snu_korean_rate_v1';
+function prefGet(k,d){ try{ const v=localStorage.getItem(k); return v===null?d:v; }catch(e){ return d; } }
+function prefSet(k,v){ try{ localStorage.setItem(k,String(v)); }catch(e){} }
+function esc(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+let koVoice = null, koVoices = [];
+let koRate = Math.min(1.2, Math.max(0.5, parseFloat(prefGet(RATE_KEY,'0.88')) || 0.88));
+
 function loadVoices(){
-  const vs = speechSynthesis.getVoices();
-  koVoice = vs.find(v=>v.lang && v.lang.toLowerCase().startsWith('ko')) || null;
+  const vs = (speechSynthesis.getVoices && speechSynthesis.getVoices()) || [];
+  koVoices = vs.filter(v=>v.lang && v.lang.toLowerCase().replace('_','-').indexOf('ko')===0);
+  const saved = prefGet(VOICE_KEY,'');
+  koVoice = (saved && koVoices.find(v=>v.voiceURI===saved)) || koVoices[0] || null;
+  renderVoicePicker();
+}
+function renderVoicePicker(){
+  const sel = document.getElementById('voiceSelect');
+  const rs  = document.getElementById('rateSlider');
+  if(rs){ rs.value = koRate; }
+  const rl  = document.getElementById('rateLabel');
+  if(rl){ rl.textContent = koRate.toFixed(2)+'x'; }
+  if(!sel) return;
+  if(!koVoices.length){
+    sel.innerHTML = '<option>(chưa tìm thấy giọng tiếng Hàn)</option>';
+    sel.disabled = true;
+  } else {
+    sel.disabled = false;
+    sel.innerHTML = koVoices.map(v=>'<option value="'+esc(v.voiceURI)+'"'
+      + ((koVoice && v.voiceURI===koVoice.voiceURI)?' selected':'') + '>'
+      + esc(v.name) + ' — ' + esc(v.lang) + (v.localService?'':' (trực tuyến)')
+      + '</option>').join('');
+  }
+  updateVoiceStatus();
+}
+function updateVoiceStatus(){
+  const st = document.getElementById('voiceStatus'); if(!st) return;
+  if(!koVoices.length){
+    st.innerHTML = 'Chưa tìm thấy giọng tiếng Hàn nào trên máy. Ứng dụng vẫn phát âm được nhưng sẽ mượn giọng ngôn ngữ khác nên nghe không chuẩn — xem cách cài thêm ở mục bên dưới.';
+  } else {
+    st.innerHTML = 'Đang dùng <b>'+esc(koVoice?koVoice.name:'—')+'</b> ở tốc độ <b>'+koRate.toFixed(2)+'x</b>. Máy bạn có '+koVoices.length+' giọng tiếng Hàn.';
+  }
+}
+function onVoiceChange(uri){
+  const v = koVoices.find(x=>x.voiceURI===uri);
+  if(!v) return;
+  koVoice = v; prefSet(VOICE_KEY, uri);
+  updateVoiceStatus();
+  speak('안녕하세요');
+}
+function onRateChange(val){
+  koRate = parseFloat(val) || 0.88;
+  prefSet(RATE_KEY, koRate);
+  const rl = document.getElementById('rateLabel');
+  if(rl) rl.textContent = koRate.toFixed(2)+'x';
+  updateVoiceStatus();
+}
+function testVoice(){ speak('안녕하세요. 만나서 반갑습니다.'); }
+function resetVoicePrefs(){
+  koRate = 0.88; prefSet(RATE_KEY, koRate);
+  koVoice = koVoices[0] || null;
+  prefSet(VOICE_KEY, koVoice ? koVoice.voiceURI : '');
+  renderVoicePicker();
+  if(koVoice) speak('안녕하세요');
 }
 if('speechSynthesis' in window){
   loadVoices();
   speechSynthesis.onvoiceschanged = loadVoices;
+  /* iOS tra ve danh sach rong o lan goi dau -> thu lai vai nhip */
+  setTimeout(loadVoices, 400); setTimeout(loadVoices, 1500);
 }
 let voiceWarned = false, seqTimer = null;
 function mkUtt(text){
   const u = new SpeechSynthesisUtterance(text);
-  u.lang='ko-KR'; u.rate=0.88; u.pitch=1;
+  u.lang='ko-KR'; u.rate=koRate; u.pitch=1;
   if(koVoice) u.voice = koVoice;
   return u;
 }
@@ -1201,7 +1285,7 @@ function speakSeq(list, i=0){
   u.onend = next;
   u.onerror = next;
   /* iOS: onend doi khi khong fire -> hen gio du phong theo do dai cau */
-  const guard = 1400 + list[i].length * 260;
+  const guard = (1400 + list[i].length * 260) * (0.88 / koRate);
   seqTimer = setTimeout(next, guard);
   setTimeout(()=>speechSynthesis.speak(u), i===0 ? 120 : 0);
 }
