@@ -1,2 +1,2 @@
-# koraan_1A
+# Korean_1A
 Hỗ trợ Ngọc Linh xinh gái học tiếng Hàn
